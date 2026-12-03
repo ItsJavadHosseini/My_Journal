@@ -4,7 +4,7 @@
 import json
 import sqlite3
 from contextlib import closing, contextmanager
-from datetime import datetime
+from datetime import datetime, timezone
 from decimal import Decimal
 from enum import Enum
 from pathlib import Path
@@ -88,19 +88,22 @@ class AccountRepository(_Repository):
         if not isinstance(account, Account):
             raise TypeError("account must be an Account instance.")
 
+        now = _serialize_datetime(datetime.now(timezone.utc))
+
         with self._write_connection(connection) as conn:
             conn.execute(
                 """
                 INSERT INTO accounts (
                     account_id, name, broker, platform,
-                    currency, created_at
+                    currency, created_at, updated_at
                 )
-                VALUES (?, ?, ?, ?, ?, ?)
+                VALUES (?, ?, ?, ?, ?, ?, ?)
                 ON CONFLICT(account_id) DO UPDATE SET
                     name = excluded.name,
                     broker = excluded.broker,
                     platform = excluded.platform,
-                    currency = excluded.currency
+                    currency = excluded.currency,
+                    updated_at = excluded.updated_at
                 """,
                 (
                     str(account.account_id),
@@ -109,6 +112,7 @@ class AccountRepository(_Repository):
                     account.platform,
                     account.currency,
                     _serialize_datetime(account.created_at),
+                    now,
                 ),
             )
 
@@ -206,6 +210,7 @@ class TradeRepository(_Repository):
             raise TypeError("Every item in trades must be a Trade.")
 
         records = []
+        now = _serialize_datetime(datetime.now(timezone.utc))
 
         for trade in trades:
             try:
@@ -266,6 +271,11 @@ class TradeRepository(_Repository):
                         else None
                     ),
                     source_data,
+                    # Schema columns introduced by the API layer; the
+                    # desktop application keeps them in sync on write.
+                    "closed" if trade.is_closed else "open",
+                    now,
+                    now,
                 )
             )
 
@@ -276,10 +286,12 @@ class TradeRepository(_Repository):
                     trade_id, account_id, position_id, symbol,
                     direction, volume, entry_time, entry_price,
                     stop_loss, take_profit, exit_time, exit_price,
-                    commission, swap, reported_profit, source_data
+                    commission, swap, reported_profit, source_data,
+                    status, created_at, updated_at
                 )
                 VALUES (
-                    ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
+                    ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
+                    ?, ?, ?
                 )
                 """,
                 records,

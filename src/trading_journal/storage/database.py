@@ -42,7 +42,15 @@ class Database:
         return connection
 
     def initialize(self) -> None:
-        """Create tables and indexes atomically if they do not exist."""
+        """Bring the database up to date, then create tables if needed.
+
+        Schema management is owned by Alembic (the API uses
+        ``alembic upgrade head``); the desktop application reaches the
+        same schema through this call. The legacy ``CREATE TABLE IF NOT
+        EXISTS`` statements remain as a fallback bootstrap for the
+        columns the desktop application itself uses.
+        """
+        self.migrate()
 
         statements = (
             """
@@ -109,6 +117,30 @@ class Database:
         with self.transaction() as connection:
             for statement in statements:
                 connection.execute(statement)
+
+    def migrate(self) -> None:
+        """Bring this database file up to the current schema.
+
+        The desktop application and the API share one Alembic-managed
+        schema, so the same migration workflow is used by both. The
+        database URL is passed explicitly: this object owns a specific
+        file and must not depend on the process environment.
+        """
+        if str(self.database_path) == ":memory:":
+            # In-memory databases are per-connection; there is nothing
+            # persistent to migrate.
+            return
+
+        from alembic import command
+        from alembic.config import Config
+
+        root = Path(__file__).resolve().parents[3]
+        config = Config(str(root / "alembic.ini"))
+        config.set_main_option("script_location", str(root / "alembic"))
+        config.attributes["sqlalchemy_url"] = (
+            f"sqlite:///{self.database_path.as_posix()}"
+        )
+        command.upgrade(config, "head")
 
     @contextmanager
     def transaction(self) -> Iterator[sqlite3.Connection]:
