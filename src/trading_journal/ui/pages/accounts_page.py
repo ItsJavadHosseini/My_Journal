@@ -51,21 +51,8 @@ class AccountsPage(QWidget):
 
     def _build_ui(self) -> None:
         root = QVBoxLayout(self)
-        root.setContentsMargins(28, 24, 28, 28)
+        root.setContentsMargins(0, 0, 0, 24)
         root.setSpacing(18)
-
-        title = QLabel("Accounts & Data")
-        title.setStyleSheet("font-size: 24pt; font-weight: 700;")
-
-        subtitle = QLabel(
-            "Select an account, import trade history, and review import status"
-        )
-        subtitle.setStyleSheet(
-            f"color: {theme.TEXT_SECONDARY}; font-size: 10pt;"
-        )
-
-        root.addWidget(title)
-        root.addWidget(subtitle)
 
         cards = QGridLayout()
         cards.setSpacing(14)

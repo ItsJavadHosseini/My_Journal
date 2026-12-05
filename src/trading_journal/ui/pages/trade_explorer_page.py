@@ -52,21 +52,8 @@ class TradeExplorerPage(QWidget):
 
     def _build_ui(self) -> None:
         root = QVBoxLayout(self)
-        root.setContentsMargins(28, 24, 28, 28)
+        root.setContentsMargins(0, 0, 0, 24)
         root.setSpacing(18)
-
-        title = QLabel("Trade Explorer")
-        title.setStyleSheet("font-size: 24pt; font-weight: 700;")
-
-        subtitle = QLabel(
-            "Search, filter, and inspect individual trading records"
-        )
-        subtitle.setStyleSheet(
-            f"color: {theme.TEXT_SECONDARY}; font-size: 10pt;"
-        )
-
-        root.addWidget(title)
-        root.addWidget(subtitle)
 
         filters = QFrame()
         filters.setObjectName("panel")
@@ -269,11 +256,11 @@ class TradeExplorerPage(QWidget):
             filtered.append(trade)
 
         self._visible_trades = filtered
+        self._clear_details()
         self._populate_table()
         self.result_count.setText(
             f"{len(filtered):,} of {len(self._trades):,} trades"
         )
-        self._clear_details()
 
     def _populate_table(self) -> None:
         self.table.setSortingEnabled(False)

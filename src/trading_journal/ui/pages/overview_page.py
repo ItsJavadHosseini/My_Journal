@@ -9,7 +9,6 @@ from PySide6.QtGui import QColor, QPainter
 from PySide6.QtWidgets import (
     QFrame,
     QGridLayout,
-    QHBoxLayout,
     QLabel,
     QSizePolicy,
     QVBoxLayout,
@@ -40,39 +39,15 @@ class OverviewPage(QWidget):
 
         self._trades: list[Trade] = []
         self._account_currency = "USD"
+        self._account_name = ""
 
         self._build_ui()
         self.set_trades([])
 
     def _build_ui(self) -> None:
         root = QVBoxLayout(self)
-        root.setContentsMargins(28, 24, 28, 28)
+        root.setContentsMargins(0, 0, 0, 24)
         root.setSpacing(20)
-
-        header = QHBoxLayout()
-
-        title_area = QVBoxLayout()
-        title = QLabel("Overview")
-        title.setStyleSheet("font-size: 24pt; font-weight: 700;")
-
-        subtitle = QLabel(
-            "A consolidated view of your trading performance"
-        )
-        subtitle.setStyleSheet(
-            f"color: {theme.TEXT_SECONDARY}; font-size: 10pt;"
-        )
-
-        title_area.addWidget(title)
-        title_area.addWidget(subtitle)
-        header.addLayout(title_area)
-        header.addStretch()
-
-        self.account_label = QLabel("No account selected")
-        self.account_label.setStyleSheet(
-            f"color: {theme.GOLD}; font-weight: 600;"
-        )
-        header.addWidget(self.account_label, alignment=Qt.AlignmentFlag.AlignVCenter)
-        root.addLayout(header)
 
         self.empty_label = QLabel(
             "No trading data available for this account.\n"
@@ -164,7 +139,8 @@ class OverviewPage(QWidget):
         return panel
 
     def set_account_name(self, name: str | None) -> None:
-        self.account_label.setText(name or "No account selected")
+        """Retain the account name; the shell header displays it."""
+        self._account_name = name or ""
 
     def set_trades(
         self,

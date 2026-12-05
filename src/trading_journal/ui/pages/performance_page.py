@@ -43,21 +43,8 @@ class PerformancePage(QWidget):
 
     def _build_ui(self) -> None:
         root = QVBoxLayout(self)
-        root.setContentsMargins(28, 24, 28, 28)
+        root.setContentsMargins(0, 0, 0, 24)
         root.setSpacing(20)
-
-        title = QLabel("Performance")
-        title.setStyleSheet("font-size: 24pt; font-weight: 700;")
-
-        subtitle = QLabel(
-            "Understand profitability, consistency, and trade outcomes"
-        )
-        subtitle.setStyleSheet(
-            f"color: {theme.TEXT_SECONDARY}; font-size: 10pt;"
-        )
-
-        root.addWidget(title)
-        root.addWidget(subtitle)
 
         self.empty_label = QLabel(
             "No closed trades with reported profit are available."

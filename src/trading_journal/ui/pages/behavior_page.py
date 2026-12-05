@@ -54,21 +54,8 @@ class BehaviorPage(QWidget):
 
     def _build_ui(self) -> None:
         root = QVBoxLayout(self)
-        root.setContentsMargins(28, 24, 28, 28)
+        root.setContentsMargins(0, 0, 0, 24)
         root.setSpacing(18)
-
-        title = QLabel("Behavior")
-        title.setStyleSheet("font-size: 24pt; font-weight: 700;")
-
-        subtitle = QLabel(
-            "Find patterns in your trading decisions and outcomes"
-        )
-        subtitle.setStyleSheet(
-            f"color: {theme.TEXT_SECONDARY}; font-size: 10pt;"
-        )
-
-        root.addWidget(title)
-        root.addWidget(subtitle)
 
         self.closed_card = MetricCard(
             "ANALYZABLE TRADES", "—",
