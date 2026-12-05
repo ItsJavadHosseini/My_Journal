@@ -6,7 +6,13 @@ Documented format (also in the README):
 * Header row with the exact column names below; column order is ignored.
 * Timestamps are ISO-8601 (``2026-01-05T10:00:00`` or with an offset).
   Naive timestamps are interpreted as UTC.
-* Decimals use ``.`` as separator, no thousands separators.
+* ``.`` is the only decimal separator. A comma is accepted only as a
+  strict thousands separator before a dot (``1,234.50``); any other comma
+  is rejected with a row error instead of being deleted, which used to
+  turn ``1,5`` into ``15``.
+* ``status`` accepts ``planned``, ``open``, ``closed`` and ``cancelled``.
+  A cancelled row is stored exactly as ``POST /trades/{id}/cancel``
+  leaves it, so an export can be re-imported without edits.
 * ``tags`` are separated by ``;`` inside one column.
 * Required columns: ``symbol``, ``direction``, ``entry_time``,
   ``entry_price``, ``position_size``.
@@ -100,6 +106,10 @@ COLUMN_ALIASES: dict[str, str] = {
 
 DECIMAL_PATTERN = re.compile(r"^[+-]?(\d+(\.\d*)?|\.\d+)$")
 
+#: A comma is acceptable only where it is unambiguously a thousands
+#: separator: grouped digits followed by a dot decimal.
+GROUPED_DECIMAL_PATTERN = re.compile(r"^[+-]?\d{1,3}(,\d{3})+\.\d+$")
+
 OPTIONAL_DECIMAL_COLUMNS = (
     "contract_size",
     "stop_loss",
@@ -137,6 +147,10 @@ class _Row:
     number: int
     payload: TradeCreate | None = None
     errors: list[CsvRowError] = field(default_factory=list)
+    #: The row asks for a cancelled trade. ``TradeCreate`` deliberately does
+    #: not accept that status, so the row is created as planned and then
+    #: cancelled through the same service transition the API uses.
+    cancelled: bool = False
 
     @property
     def key(self) -> tuple[str, str, str, str] | None:
@@ -315,7 +329,7 @@ class CsvService:
         if entry_price is None:
             reject(
                 "entry_price",
-                "entry_price is required and must be a decimal number.",
+                _decimal_error("entry_price", raw.get("entry_price", "")),
             )
         elif entry_price <= 0:
             reject("entry_price", "entry_price must be greater than zero.")
@@ -324,7 +338,7 @@ class CsvService:
         if position_size is None:
             reject(
                 "position_size",
-                "position_size is required and must be a decimal number.",
+                _decimal_error("position_size", raw.get("position_size", "")),
             )
         elif position_size <= 0:
             reject("position_size", "position_size must be greater than zero.")
@@ -337,7 +351,7 @@ class CsvService:
                 continue
             value = _parse_decimal(raw_value)
             if value is None:
-                reject(column, f"{raw_value!r} is not a valid decimal number.")
+                reject(column, _decimal_error(column, raw_value))
             else:
                 optionals[column] = value
 
@@ -345,12 +359,21 @@ class CsvService:
         status = raw.get("status", "").lower()
         if not status:
             status = "closed" if exit_time is not None else "open"
-        if status not in ("planned", "open", "closed"):
+        if status not in ("planned", "open", "closed", "cancelled"):
             reject(
                 "status",
-                "status must be planned, open, or closed "
+                "status must be planned, open, closed, or cancelled "
                 f"(got {raw.get('status', '')!r}).",
             )
+        if status == "cancelled" and exit_time is not None:
+            reject("status", "a cancelled trade cannot have exit data.")
+
+        row.cancelled = status == "cancelled"
+        if row.cancelled and any(
+            optionals[column] is not None
+            for column in ("gross_pnl", "net_pnl", "realized_r_multiple")
+        ):
+            reject("status", "a cancelled trade cannot carry P&L values.")
 
         # --- plan / trade ids -------------------------------------------
         plan_id = _parse_uuid(raw.get("plan_id", ""), "plan_id", reject)
@@ -385,7 +408,8 @@ class CsvService:
                 position_size=position_size,
                 entry_time=entry_time,
                 entry_price=entry_price,
-                status=status,  # type: ignore[arg-type]
+                # A cancelled row is replayed through /cancel below.
+                status="planned" if row.cancelled else status,  # type: ignore[arg-type]
                 position_id=raw.get("position_id") or None,
                 market=raw.get("market") or None,
                 setup_name=raw.get("setup_name") or None,
@@ -530,7 +554,10 @@ class CsvService:
             duplicate_rows=len(prepared.duplicates),
             errors=prepared.errors,
             duplicates=prepared.duplicates,
-            trades=[_preview_payload(row.payload) for row in valid_rows],
+            trades=[
+                _preview_payload(row.payload, cancelled=row.cancelled)
+                for row in valid_rows
+            ],
             committed=False,
         )
 
@@ -606,7 +633,11 @@ class CsvService:
                     skipped += 1
                     continue
 
-            self.trades.create(payload)
+            created = self.trades.create(payload)
+            if row.cancelled:
+                # Identical to POST /trades/{trade_id}/cancel, so the stored
+                # row matches what the API would have produced.
+                self.trades.cancel(UUID(str(created.trade_id)))
             imported += 1
 
         valid_rows = [
@@ -621,7 +652,10 @@ class CsvService:
             duplicate_rows=len(prepared.duplicates),
             errors=prepared.errors,
             duplicates=prepared.duplicates,
-            trades=[_preview_payload(row.payload) for row in valid_rows],
+            trades=[
+                _preview_payload(row.payload, cancelled=row.cancelled)
+                for row in valid_rows
+            ],
             committed=True,
             imported=imported,
             skipped=skipped,
@@ -724,11 +758,38 @@ def _parse_datetime(value: str) -> datetime | None:
     return parsed.astimezone(timezone.utc)
 
 
+def _decimal_error(label: str, raw_value: str) -> str:
+    """Explain why a decimal cell was rejected.
+
+    A comma is the interesting case: it used to be deleted, so ``1,5`` was
+    silently read as ``15``. Name the rule instead of a generic message.
+    """
+    text = raw_value.strip()
+    if "," in text:
+        return (
+            f"{label} {text!r} must use '.' as the decimal separator; "
+            "commas are only accepted as strict thousands separators "
+            "before a dot (for example 1,234.50)."
+        )
+    if not text:
+        return f"{label} is required and must be a decimal number."
+    return f"{label} {text!r} is not a valid decimal number."
+
+
 def _parse_decimal(value: str) -> Decimal | None:
-    """Parse a plain decimal; returns ``None`` when the text is invalid."""
-    text = value.strip().replace(",", "")
+    """Parse a plain decimal; returns ``None`` when the text is invalid.
+
+    ``.`` is the only decimal separator. Commas are removed only when they
+    are unambiguously thousands separators (``1,234.50``); removing every
+    comma turned ``1,5`` into ``15``.
+    """
+    text = value.strip()
     if not text:
         return None
+    if "," in text:
+        if not GROUPED_DECIMAL_PATTERN.fullmatch(text):
+            return None
+        text = text.replace(",", "")
     if not DECIMAL_PATTERN.match(text):
         return None
     try:
@@ -793,12 +854,17 @@ def _format_value(value: object) -> str:
     return str(value)
 
 
-def _preview_payload(payload: TradeCreate | None) -> dict[str, Any]:
+def _preview_payload(
+    payload: TradeCreate | None, *, cancelled: bool = False
+) -> dict[str, Any]:
     """A JSON-safe projection of an accepted row."""
     if payload is None:
         return {}
     data = payload.model_dump(mode="json")
     data["tags"] = list(payload.tags)
+    if cancelled:
+        # The payload is built as planned; the preview shows the outcome.
+        data["status"] = "cancelled"
     return data
 
 

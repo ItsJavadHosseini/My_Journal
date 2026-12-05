@@ -386,3 +386,140 @@ def test_import_into_a_different_account_from_export(
         ).json()["items"]
     )
     assert nets == ["-30", "100"]
+
+
+# --- numeric parsing ------------------------------------------------------
+
+
+def test_decimal_comma_is_rejected_instead_of_reinterpreted(
+    client: Any, account: dict[str, Any]
+) -> None:
+    """A European decimal must never be silently read as a different number.
+
+    ``"1,5"`` used to have its comma deleted and become ``15``.
+    """
+    account_id = account["account_id"]
+    # Quoted so the comma stays inside one field, as a real export would be.
+    row = (
+        'EURUSD,BUY,2026-02-05T10:00:00,1.1000,"1,5",'
+        "2026-02-05T12:00:00,1.1100,50,-1,0,,closed,"
+    )
+    content = _content([row])
+
+    preview = _upload(
+        client, "/trades/import/preview", content, account_id=account_id
+    ).json()
+    assert preview["valid_rows"] == 0
+    assert preview["invalid_rows"] == 1
+
+    error = preview["errors"][0]
+    assert error["column"] == "position_size"
+    assert "decimal separator" in error["message"]
+
+    rejected = _upload(
+        client, "/trades/import", content, account_id=account_id
+    )
+    assert rejected.status_code == 422
+    assert _count(client, account_id) == 0  # nothing was written
+
+
+def test_unambiguous_thousands_separator_is_still_accepted(
+    client: Any, account: dict[str, Any]
+) -> None:
+    """Strictly grouped thousands before a dot remain supported."""
+    account_id = account["account_id"]
+    row = (
+        'EURUSD,BUY,2026-02-05T10:00:00,"1,234.50",0.10,'
+        "2026-02-05T12:00:00,1.2400,50,0,0,,closed,"
+    )
+
+    preview = _upload(
+        client, "/trades/import/preview", _content([row]), account_id=account_id
+    ).json()
+    assert preview["errors"] == []
+    assert preview["valid_rows"] == 1
+
+    imported = _upload(
+        client, "/trades/import", _content([row]), account_id=account_id
+    )
+    assert imported.status_code == 200, imported.text
+
+    trade = client.get(
+        f"{API_PREFIX}/trades", params={"account_id": account_id}
+    ).json()["items"][0]
+    assert trade["entry_price"] == "1234.5"
+
+
+# --- cancelled trades -----------------------------------------------------
+
+
+def test_cancelled_trades_survive_export_and_reimport(
+    client: Any, account: dict[str, Any]
+) -> None:
+    """A journal containing a cancelled trade must round trip."""
+    source_id = account["account_id"]
+    create_trade(client, source_id, gross_pnl="100", commission="0", swap="0")
+
+    planned = client.post(
+        f"{API_PREFIX}/trades",
+        json={
+            "account_id": source_id,
+            "symbol": "GBPUSD",
+            "direction": "SELL",
+            "position_size": "0.5",
+            "entry_time": "2026-02-07T09:00:00Z",
+            "entry_price": "1.2500",
+            "status": "planned",
+        },
+    )
+    assert planned.status_code == 201, planned.text
+
+    cancelled = client.post(
+        f"{API_PREFIX}/trades/{planned.json()['trade_id']}/cancel"
+    )
+    assert cancelled.status_code == 200
+    assert cancelled.json()["status"] == "cancelled"
+
+    exported = client.get(
+        f"{API_PREFIX}/trades/export", params={"account_id": source_id}
+    ).text
+    assert "cancelled" in exported
+
+    target = client.post(
+        f"{API_PREFIX}/accounts",
+        json={"name": "restore target", "currency": "USD"},
+    ).json()
+
+    preview = _upload(
+        client,
+        "/trades/import/preview",
+        exported.encode("utf-8"),
+        account_id=target["account_id"],
+    ).json()
+    assert preview["invalid_rows"] == 0, preview["errors"]
+    assert sorted(item["status"] for item in preview["trades"]) == [
+        "cancelled",
+        "closed",
+    ]
+
+    response = _upload(
+        client,
+        "/trades/import",
+        exported.encode("utf-8"),
+        account_id=target["account_id"],
+    )
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["imported"] == 2
+    assert body["invalid_rows"] == 0
+
+    trades = client.get(
+        f"{API_PREFIX}/trades", params={"account_id": target["account_id"]}
+    ).json()["items"]
+    by_status = {trade["status"]: trade for trade in trades}
+    assert set(by_status) == {"closed", "cancelled"}
+
+    restored = by_status["cancelled"]
+    assert restored["symbol"] == "GBPUSD"
+    assert restored["exit_time"] is None
+    assert restored["net_pnl"] is None
