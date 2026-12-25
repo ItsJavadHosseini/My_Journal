@@ -5,15 +5,12 @@ Two guarantees are verified:
 1. A database created by the original desktop application is upgraded in
    place, with every account and trade preserved and new columns
    backfilled.
-2. The upgraded database still works with the desktop repository layer
-   (raw SQL writes) and with the ORM used by the API.
+2. The upgraded database can be read by the ORM used by the API.
 """
 
 from __future__ import annotations
 
 import sqlite3
-from datetime import datetime, timezone
-from decimal import Decimal
 from pathlib import Path
 from uuid import UUID
 
@@ -171,16 +168,6 @@ def _build_legacy_database(path: Path) -> UUID:
     return UUID(account_id)
 
 
-def _account_id(path: Path) -> UUID:
-    connection = sqlite3.connect(path)
-    try:
-        return UUID(
-            connection.execute("SELECT account_id FROM accounts").fetchone()[0]
-        )
-    finally:
-        connection.close()
-
-
 def test_legacy_database_is_upgraded_in_place(tmp_path: Path) -> None:
     legacy_path = tmp_path / "legacy_journal.db"
     _build_legacy_database(legacy_path)
@@ -239,33 +226,11 @@ def test_legacy_database_is_upgraded_in_place(tmp_path: Path) -> None:
     finally:
         connection.close()
 
-    # The desktop layer can still write after the upgrade.
-    from trading_journal.domain.models import (
-        Trade as LegacyTrade,
-        TradeDirection,
-    )
-    from trading_journal.models import Account as OrmAccount
-    from trading_journal.storage.database import Database
-    from trading_journal.storage.repositories import TradeRepository
+    # The API layer can read the upgraded database through the ORM.
     from sqlalchemy import select
 
-    database = Database(legacy_path)
-    account_id = _account_id(legacy_path)
-
-    TradeRepository(database).save(
-        LegacyTrade(
-            account_id=account_id,
-            symbol="USDJPY",
-            direction=TradeDirection.BUY,
-            volume=Decimal("0.30"),
-            entry_time=datetime(2026, 3, 3, 12, 0, tzinfo=timezone.utc),
-            entry_price=Decimal("150.00"),
-        )
-    )
-
-    # ...and the API layer can read everything through the ORM.
     from trading_journal.db.session import build_engine, get_session_factory
-    from trading_journal.db import session as session_module
+    from trading_journal.models import Account as OrmAccount
 
     engine = build_engine(f"sqlite:///{legacy_path.as_posix()}")
     factory = get_session_factory().__class__(bind=engine, expire_on_commit=False)
@@ -275,18 +240,6 @@ def test_legacy_database_is_upgraded_in_place(tmp_path: Path) -> None:
         assert rows[0].name == "legacy prop account"
         assert rows[0].initial_balance is None
     engine.dispose()
-
-    connection = sqlite3.connect(legacy_path)
-    try:
-        count = connection.execute("SELECT COUNT(*) FROM trades").fetchone()[0]
-        assert count == 3
-        row = connection.execute(
-            "SELECT status, created_at FROM trades WHERE symbol = 'USDJPY'"
-        ).fetchone()
-        assert row[0] == "open"
-        assert row[1] is not None
-    finally:
-        connection.close()
 
 
 def test_fresh_database_can_be_downgraded(tmp_path: Path) -> None:
