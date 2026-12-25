@@ -1,163 +1,341 @@
-# Trading Journal
+<div align="center">
 
-**A Python desktop application for trade tracking, performance analysis, and risk management.**
+# 📈 Trading Journal
 
-Trading Journal is an early-stage personal project designed to help traders organize their trading history, analyze performance, and gain better insights into their trading activity.
+**A local-first trading journal with a FastAPI backend and a React web UI.**
 
-The project is currently at its **simplest foundational version**. Its architecture and features will evolve as development continues, with the long-term goal of building a more comprehensive and practical trading analysis tool.
+![Python](https://img.shields.io/badge/Python-3.14+-3776AB?logo=python&logoColor=white)
+![FastAPI](https://img.shields.io/badge/FastAPI-0.162+-009688?logo=fastapi&logoColor=white)
+![React](https://img.shields.io/badge/React-19-61DAFB?logo=react&logoColor=black)
+![TypeScript](https://img.shields.io/badge/TypeScript-5.9-3178C6?logo=typescript&logoColor=white)
+![Vite](https://img.shields.io/badge/Vite-8-646CFF?logo=vite&logoColor=white)
+![Tests](https://img.shields.io/badge/tests-pytest%20%7C%20Vitest%20%7C%20Playwright-2ea44f)
 
-> **Project status:** Early development — foundational version  
-> This is a work in progress, not a finished or production-ready application.
+</div>
 
-## Overview
+> [!NOTE]
+> Trading Journal is an early-stage personal project. It runs on localhost, stores data in a local SQLite file, and has **no authentication**. Do not expose it to the internet.
 
-Trading Journal aims to bring trading records, performance metrics, and behavioral analysis into a single desktop application.
+---
 
-The initial focus is on building a reliable foundation: structured trade data, account separation, historical trade imports, local data storage, and a modular interface that can be extended over time.
+## ✨ What it does
 
-## Current Features
+Record trades, plan new ones, check risk before you enter, write notes, and review your performance.
 
-- **Account management** — Create and select trading accounts.
-- **Trade history import** — Import historical trading data from supported HTML, Excel (`.xlsx`), CSV, and TSV files.
-- **Account-level data isolation** — Importing a new history replaces the selected account's trade history without intentionally affecting other accounts.
-- **Performance overview** — View key metrics such as reported P&L, win rate, profit factor, and maximum drawdown.
-- **Performance analysis** — Explore average trade outcomes, largest wins and losses, monthly performance, and trade outcome distribution.
-- **Trade Explorer** — Search and filter trades by symbol, direction, and status, with individual trade details.
-- **Behavioral analysis** — Examine results by symbol, weekday, trade direction, and holding duration.
-- **Local database** — Store trading data locally using SQLite.
-- **Modular UI** — Separate pages and reusable components to support future development.
+| Area | What you can do |
+| --- | --- |
+| 🏦 **Accounts** | Create, edit and archive accounts. Record balance snapshots. |
+| 📊 **Trades** | Create, edit, close, cancel and delete trades. Filter and paginate on the server. |
+| 📈 **Dashboard** | Key numbers, equity curve, drawdown, top symbols and recent trades. |
+| 🔎 **Analytics** | Performance by symbol, strategy, setup, session, direction and weekday. |
+| 📝 **Journal** | One note per trade, with tags. |
+| 🎯 **Trading plans** | Define rules and limits. Use them in risk checks. |
+| 🛡️ **Risk Check** | Check a planned trade against your account limits. |
+| 🏷️ **Tags** | See the tags in use. Read-only. |
+| 🔄 **Import / Export** | Export trades as CSV. Preview and import CSV files. MT5 import is "Coming Soon". |
+| ⚙️ **Settings** | Theme and local preferences (browser only). |
 
-The availability and accuracy of individual metrics depend on the imported data and the information present in the source report.
+---
 
-## Technology Stack
-
-- **Python** — Core application logic
-- **PySide6** — Desktop user interface
-- **SQLite** — Local database
-- **Decimal** — Financial calculations using decimal arithmetic
-- **UUID** — Unique identifiers for accounts and trades
-- **openpyxl** — Excel file processing
-- **Beautiful Soup** — HTML report parsing
-- **uv** — Python project and dependency management
-
-## Architecture
-
-The project follows a modular, layered structure that separates domain models, data import, business services, persistence, analytics, and the user interface.
+## 🏗️ Architecture
 
 ```text
-src/trading_journal/
-├── analytics/
-│   └── metrics.py
-├── domain/
-│   └── models.py
-├── imports/
-│   ├── base.py
-│   ├── csv_importer.py
-│   ├── excel_importer.py
-│   └── html_importer.py
-├── services/
-│   └── import_service.py
-├── storage/
-│   ├── database.py
-│   └── repositories.py
-└── ui/
-    ├── components/
-    ├── pages/
-    ├── main_window.py
-    └── theme.py
+┌──────────────────────────────┐        ┌──────────────────────────────┐
+│  Browser                     │        │  FastAPI backend             │
+│  React 19 + TypeScript       │  HTTP  │  /api/v1  +  /health         │
+│  TanStack Query              │───────▶│  SQLAlchemy + Alembic        │
+│  Recharts + Tailwind         │  JSON  │                              │
+└──────────────────────────────┘        └───────────────┬──────────────┘
+                                                        │
+                                                        ▼
+                                             ┌──────────────────────┐
+                                             │  data/               │
+                                             │  trading_journal.db  │
+                                             │  (SQLite)            │
+                                             └──────────────────────┘
 ```
 
-This structure is intended to make future changes easier to isolate, test, and maintain without coupling the interface directly to database and import logic.
+In development, the Vite dev server proxies `/api` and `/health` to the backend, so CORS is not needed.
+In Docker, nginx serves the built web app and proxies the same paths.
 
-## Getting Started
+---
+
+## 📁 Project structure
+
+```text
+trading-journal/
+├── src/trading_journal/
+│   ├── api/          # FastAPI app, routes and dependencies
+│   ├── core/         # settings, errors, logging
+│   ├── db/           # engine, session, column types
+│   ├── models/       # SQLAlchemy models
+│   ├── schemas/      # request and response models
+│   ├── services/     # business rules and persistence
+│   ├── analytics/    # deterministic metric calculations
+│   ├── ingest/       # pure library: MT5 HTML/XLSX parsing (no database)
+│   └── utils/        # shared helpers
+├── alembic/          # database migrations
+├── tests/            # pytest tests (isolated temporary database)
+├── data/             # local SQLite database (not committed)
+├── frontend/         # React + TypeScript web app
+│   ├── src/          # app, components, features, hooks, services, lib
+│   ├── e2e/          # Playwright end-to-end test
+│   └── nginx.conf    # production nginx config
+├── Dockerfile        # backend image
+├── docker-compose.yml
+├── openapi.json      # generated API schema for type generation
+└── .env.example
+```
+
+---
+
+## 🚀 Quick start
 
 ### Requirements
 
-- Python version compatible with the project's `pyproject.toml`
-- [uv](https://docs.astral.sh/uv/)
-- Windows is the current development environment.
+| Tool | Version | Used for |
+| --- | --- | --- |
+| [uv](https://docs.astral.sh/uv/) | latest | Backend |
+| Python | 3.14 or newer | Backend |
+| Node.js | 22 or newer | Frontend |
+| Docker | optional | Container setup |
 
-### Installation
-
-Clone the repository and navigate to the project directory:
+### 1. Backend
 
 ```bash
-git clone <repository-url>
 cd trading-journal
-```
-
-Install the project and its dependencies:
-
-```bash
 uv sync
+uv run alembic upgrade head
+uv run trading-journal-api
 ```
 
-Launch the application:
+- API: `http://127.0.0.1:8000`
+- Docs: `http://127.0.0.1:8000/docs`
+- Database: `data/trading_journal.db` by default. Set `DATABASE_URL` to use another file.
+
+### 2. Frontend
+
+Start the backend first. Then open a second terminal:
 
 ```bash
-uv run trading-journal
+cd trading-journal/frontend
+npm install
+npm run dev
 ```
 
-Replace `<https://github.com/ItsJavadHosseini/My_Journal.git>` with the actual URL of this repository.
+Open `http://127.0.0.1:5173`.
 
-## Data Storage
+### Ports
 
-The application uses a local SQLite database.
+| Service | URL | Notes |
+| --- | --- | --- |
+| Frontend dev server | `http://127.0.0.1:5173` | Proxies `/api` and `/health` |
+| Frontend preview | `http://127.0.0.1:4173` | Serves the production build |
+| Backend | `http://127.0.0.1:8000` | API + `/docs` |
+| Docker web app | `http://127.0.0.1:8080` | nginx + API proxy |
 
-By default, the database is stored at:
+---
 
-```text
-data/trading_journal.db
+## ⚙️ Configuration
+
+Copy `.env.example` to `.env` and change what you need. All variables are optional.
+
+### Backend
+
+| Variable | Default | Meaning |
+| --- | --- | --- |
+| `DATABASE_URL` | `data/trading_journal.db` | SQLite file path |
+| `ENVIRONMENT` | `development` | Environment name |
+| `LOG_LEVEL` | `INFO` | Log level |
+| `CORS_ORIGINS` | empty | Browser origins for CORS. Empty disables CORS. |
+| `MAX_CSV_UPLOAD_BYTES` | `10485760` | CSV upload limit (10 MiB) |
+| `MAX_PAGE_SIZE` | `200` | Largest accepted page size |
+
+### Frontend (`frontend/.env.example`)
+
+| Variable | Default | Meaning |
+| --- | --- | --- |
+| `VITE_API_PROXY_TARGET` | `http://127.0.0.1:8000` | Dev/preview proxy target |
+| `VITE_API_BASE_URL` | `/api/v1` | API base path in the browser |
+| `VITE_HEALTH_URL` | `/health` | Health endpoint URL |
+
+> [!WARNING]
+> Vite puts `VITE_*` values into the browser bundle. Never put secrets there.
+
+### Docker Compose ports
+
+| Variable | Default |
+| --- | --- |
+| `BACKEND_PORT` | `8000` |
+| `FRONTEND_PORT` | `8080` |
+
+---
+
+## 🐳 Docker
+
+```bash
+cp .env.example .env        # optional
+docker compose up --build -d
+docker compose ps           # wait until both services are healthy
 ```
 
-Trading data is intended to remain local to the application unless additional functionality is introduced in the future. Users should keep appropriate backups of important trading records.
+| What | Where |
+| --- | --- |
+| Web app | `http://127.0.0.1:8080` |
+| API docs | `http://127.0.0.1:8080/docs` |
+| API directly | `http://127.0.0.1:8000` |
+| Database | `./data` on the host, mounted at `/app/data` inside the container |
 
-## Financial Metrics and Data Limitations
+- The backend image installs the package, runs `alembic upgrade head` on start, and serves the API.
+- The frontend image builds the app and serves it with nginx. It has an SPA fallback, proxies `/api`, `/health`, `/docs` and `/openapi.json`, and caches hashed assets.
+- Both ports bind to `127.0.0.1` only.
+- The existing `data/trading_journal.db` is reused. It is not copied into the image.
 
-The current analytics implementation uses reported trade profit from imported records.
+Stop and remove the containers:
 
-Commission and swap are not automatically added to reported profit in the current metrics calculation because the accounting semantics and consistency of source fields need to be established first.
+```bash
+docker compose down
+```
 
-Other limitations include:
+---
 
-- Results depend on the completeness and consistency of imported trading history.
-- Historical performance metrics do not guarantee future results.
-- The application is an analytical tool, not a financial advisor or an automated trading system.
-- Import formats and report structures may require further compatibility testing.
+## 🧪 Testing guide
 
-## Development Approach and AI Assistance
+### Automated checks
 
-This project was developed with assistance from **ChatGPT through a conversational, iterative coding workflow**.
+| # | Check | Command | Expected |
+| --- | --- | --- | --- |
+| 1 | Backend tests | `uv run pytest -q` (in `trading-journal/`) | All tests pass |
+| 2 | TypeScript types | `npm run typecheck` (in `frontend/`) | No errors |
+| 3 | Lint | `npm run lint` | No errors (3 fast-refresh warnings are known) |
+| 4 | Formatting | `npm run format:check` | All files formatted |
+| 5 | Unit and integration tests | `npm test` | 6 files, 21 tests pass |
+| 6 | Production build | `npm run build` | `dist/` is created |
+| 7 | End-to-end test | see below | 1 test passes |
 
-The initial foundational version was assembled over a few hours, starting at approximately **1:00 AM**. The development process involved discussing the architecture, generating and reviewing code, integrating modules, and troubleshooting errors interactively.
+### End-to-end test (real browser)
 
-For clarity, this refers to development with a conversational AI assistant. It should not be confused with autonomous coding agents that operate directly in the terminal and independently execute coding tasks.
+The test creates an account, adds a trade, opens its detail page and checks the trades list.
+It needs a running backend on port 8000 and a **throwaway database**, so your real journal is not touched.
 
-AI assistance accelerated the initial implementation, but the project remains under active development. Generated code and implemented features require continued testing, review, and refinement.
+```bash
+# Terminal 1: backend with a temporary database
+cd trading-journal
+export DATABASE_URL=data/e2e_tmp.db
+uv run alembic upgrade head
+uv run uvicorn trading_journal.api.main:app --port 8000
 
-## Roadmap
+# Terminal 2: frontend
+cd trading-journal/frontend
+npx playwright install chromium          # first time only
+npm run test:e2e
+```
 
-Planned directions for future development include:
+After the test, stop the backend and delete `data/e2e_tmp.db`.
 
-- More robust import validation and error reporting
-- Expanded performance and risk metrics
-- Improved trade filtering and inspection
-- Deeper behavioral analysis and performance breakdowns
-- More comprehensive testing and data integrity checks
-- UI and usability improvements
-- Better handling of commissions, swaps, and account-level financial reporting
-- Additional import formats and compatibility improvements
+| Case | What to do |
+| --- | --- |
+| Browser download is blocked | Use an installed browser: `E2E_CHANNEL=chrome npm run test:e2e` (or `msedge`) |
+| Test against a preview build | Run `npm run preview -- --port 4173`, then `E2E_BASE_URL=http://127.0.0.1:4173 E2E_CHANNEL=chrome npm run test:e2e` |
 
-This roadmap is provisional and may change as the project develops and practical requirements become clearer.
+> [!NOTE]
+> Playwright starts `npm run dev` on port 5173 by default. When `E2E_BASE_URL` is set, it uses that server instead.
 
-## Contributing
+### Manual checklist (most important checks)
 
-The project is currently being developed iteratively, with a focus on establishing a dependable foundation before expanding its scope.
+Use a temporary database, not your real journal.
 
-Suggestions, bug reports, and ideas for improvement are welcome.
+**Setup**
 
-## Disclaimer
+- [ ] Backend starts and `http://127.0.0.1:8000/docs` opens.
+- [ ] Frontend opens on `http://127.0.0.1:5173`. The header shows "API connected".
+- [ ] With no accounts, pages show a clear empty state or ask you to create an account.
 
-Trading Journal is an independent software project intended for personal trading analysis and educational development. It does not provide investment advice, execute trades, or guarantee the accuracy of third-party trading reports.
+**Core flow**
 
-**The current version is an initial foundation, not the final product.**
+- [ ] **Accounts:** create an account. It appears in the list and in the header account selector.
+- [ ] **Accounts:** edit the account, record a balance snapshot, and archive it (status becomes Closed).
+- [ ] **Trades:** create a planned trade. The app opens its detail page. The trade shows "Planned".
+- [ ] **Trades:** edit the trade, then close it with exit price and costs. Status becomes "Closed".
+- [ ] **Trades:** cancel a planned trade. Status becomes "Cancelled".
+- [ ] **Trades:** filter by symbol, status and date. Check the count, then test "Rows per page" and paging.
+- [ ] **Trades:** delete a trade. A confirmation dialog appears first.
+- [ ] **Journal:** add a note to a closed trade. A second note for the same trade is rejected.
+- [ ] **Risk Check:** run a check with contract size and "quote currency equals account currency". Risk amount, risk % and reward/risk show numbers.
+- [ ] **Trading Plans:** create a plan, edit it, then delete it.
+- [ ] **Analytics:** with closed trades, charts and group tables show data. Change the date range and check the update.
+- [ ] **Tags:** tags from trades appear in the list.
+- [ ] **Import / Export:** export CSV downloads a file. Import the same file in preview mode; nothing is written.
+- [ ] **Import / Export:** MT5 cards show "Coming Soon" and have no active buttons.
+
+**UI behavior**
+
+- [ ] Switch the account in the header. Lists and charts reload for that account.
+- [ ] Switch theme (light/dark). Reload the page: the theme is kept.
+- [ ] Collapse the sidebar. Reload the page: the state is kept.
+- [ ] Resize to a phone width. The sidebar becomes a drawer. Tables scroll sideways.
+- [ ] Stop the backend. The health indicator shows a problem, and pages show an error state with a Retry button.
+- [ ] Open an unknown URL (for example `/nope`). The Not Found page opens.
+
+### Regenerate API types
+
+Run this after you change backend schemas:
+
+```bash
+# in trading-journal/
+uv run python -c "import json; from trading_journal.api.main import app; open('openapi.json', 'w', encoding='utf-8').write(json.dumps(app.openapi()))"
+cd frontend && npm run generate:api
+```
+
+---
+
+## 🔌 API overview
+
+All routes are under `/api/v1`. Health checks are also at `/health` and `/api/v1/health`.
+
+| Group | Routes |
+| --- | --- |
+| Health | `GET /health` |
+| Accounts | `POST/GET /accounts`, `GET/PATCH /accounts/{id}`, `GET /accounts/{id}/stats`, `GET /accounts/{id}/equity-curve`, `POST/GET /accounts/{id}/snapshots` |
+| Trades | `POST/GET /trades`, `GET/PATCH/DELETE /trades/{id}`, `POST /trades/{id}/close`, `POST /trades/{id}/cancel` |
+| CSV | `POST /trades/import/preview`, `POST /trades/import`, `GET /trades/export` |
+| Analytics | `GET /analytics/overview`, `/pnl`, `/daily`, `/monthly`, `/by-symbol`, `/by-strategy`, `/by-setup`, `/by-session`, `/by-direction`, `/by-weekday`, `/drawdown`, `/risk`, `/rule-violations` |
+| Journal | `POST/GET /journal`, `GET/PATCH/DELETE /journal/{id}` |
+| Plans | `POST/GET /trading-plans`, `GET/PATCH/DELETE /trading-plans/{id}` |
+| Risk | `POST /risk/check` |
+| Tags | `GET /tags` |
+
+Errors use one envelope: `{"error": {"code", "message", "details"}}`.
+
+---
+
+## ⚠️ Known API gaps
+
+The frontend does not fake features the backend does not have.
+
+| Area | Gap |
+| --- | --- |
+| 🏷️ Tags | Only `GET /tags`. No create, rename or delete. No color field. Tags are auto-created from trade tags. The Tags page is read-only. |
+| 🏦 Accounts | No `DELETE`. Archive with `PATCH status=closed`. No deposit or withdrawal routes. |
+| 📊 Trades | No server-side sort or text search. The order is fixed by the backend. |
+| 📝 Journal | One entry per trade (a second one returns 409). No server-side pagination or search. Journal tags are stored on the entry only. |
+| 🔎 Analytics | Filter by account and date only. No previous-period endpoint. |
+| 📥 MT5 import | The ingest pipeline is a library only. It has no HTTP route. The UI shows "Coming Soon". |
+| 🔐 Auth | No authentication. Keep the API on localhost. |
+| ➗ Close trade | `POST /trades/{id}/close` does not calculate P&L. Send gross and net values, or edit them after closing. Costs are negative. `net = gross + commission + swap + other_fees`. |
+| ⏱️ Commit timing | The backend commits after sending the response. The UI waits about 250 ms before refetching after a change. |
+
+---
+
+## 📊 Data notes
+
+- Reported profit, gross P&L and net P&L are separate fields.
+- Commission and swap are not added to reported profit automatically in analytics.
+- Results depend on how complete and correct your imported history is.
+- Past performance does not guarantee future results.
+
+---
+
+## 📄 Disclaimer
+
+Trading Journal is a personal software project for trade analysis and learning. It gives no investment advice, executes no trades, and does not guarantee the accuracy of third-party trading reports.
